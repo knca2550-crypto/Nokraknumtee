@@ -430,6 +430,36 @@ nav button.act {
   cursor: not-allowed;
 }
 
+.qa {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.qa button {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border-radius: 14px;
+  border: 1.5px solid var(--pri);
+  background: #fff;
+  color: var(--pri);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.qa button:active {
+  background: var(--pri);
+  color: #fff;
+}
+
+.qa button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .q b {
   min-width: 24px;
   font-size: 14px;
@@ -1349,6 +1379,7 @@ function grid() {
           <b>${oos ? 0 : n}</b>
           <button ${oos ? "disabled" : `onclick="chg('${k}',1)"`}>+</button>
         </div>
+        ${isHdMinCat(tab) ? `<div class="qa">${[1, 5, 10].map((d) => `<button ${oos ? "disabled" : `onclick="chg('${k}',${d})"`}>+${d}</button>`).join("")}</div>` : ""}
         ${!oos && n ? `<div class="cn ${showMinWarn ? "bad" : ""}">เลือกแล้ว ${n} ชิ้น${showMinWarn ? ` (ขั้นต่ำ ${MIN_HAYDAY_QTY})` : ""}</div>` : ""}
       </div>`;
     }).join("");
