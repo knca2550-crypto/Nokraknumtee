@@ -356,6 +356,14 @@ nav button.act {
 .cm-list { max-height: 28vh; overflow: auto; margin: 8px 0; }
 .cm-item { padding: 6px 0; border-bottom: 1px solid #eee; word-break: break-word; }
 
+.adm-row { display: flex; gap: 4px; margin-top: 6px; }
+.adm-row button { flex: 1; border: 0; border-radius: 8px; padding: 4px 0; font-size: 12px; font-weight: 800; background: #ff9800; color: #fff; cursor: pointer; }
+.adm-row button.del { background: #B71C1C; }
+#undo-bar { display: none; position: fixed; left: 12px; right: 12px; bottom: 76px; z-index: 60; background: #333; color: #fff; border-radius: 12px; padding: 10px 12px; align-items: center; justify-content: space-between; gap: 8px; font-weight: 700; }
+#undo-bar button { border: 0; border-radius: 8px; background: #ffd54f; font-weight: 800; padding: 6px 12px; cursor: pointer; }
+.heart { border: 1.5px solid #f48fb1; background: #fff; border-radius: 16px; padding: 3px 10px; font-weight: 800; cursor: pointer; }
+.heart.on { background: #fde4ec; }
+.soc-reply { margin-top: 4px; background: #FFF3F0; border-left: 3px solid var(--pri); padding: 4px 8px; border-radius: 6px; font-size: 13px; }
 .stk {
   position: absolute;
   top: -9px;
@@ -1116,6 +1124,7 @@ const SECTIONS = {
       ["tool", "💣 อุปกรณ์ทำลายล้าง"],
       ["coin", "🪙 เหรียญ"],
       ["up", "⬆️ ของอัพ"],
+      ["rec", "💖 แนะนำ"],
       ["credit", "✅ เช็คเครดิต"],
       ["reviews", "⭐ รีวิว"]
     ]
@@ -1125,6 +1134,7 @@ const SECTIONS = {
     slogan: "ร้านค้าแอปพรีเมียม",
     tabs: [
       ["premium", "✨ แอปพรีเมียม"],
+      ["rec", "💖 แนะนำ"],
       ["credit", "✅ เช็คเครดิต"],
       ["reviews", "⭐ รีวิว"]
     ]
@@ -1154,6 +1164,8 @@ if (!Array.isArray(CFG.orders)) CFG.orders = [];
 if (!Array.isArray(CFG.reviews)) CFG.reviews = [];
 if (!Array.isArray(CFG.credits)) CFG.credits = [];
 if (!Array.isArray(CFG.del)) CFG.del = [];
+if (!Array.isArray(CFG.recs)) CFG.recs = [];
+if (!CFG.likes || typeof CFG.likes !== "object") CFG.likes = {};
 let DATA = CFG.customData ? CFG.customData : JSON.parse(JSON.stringify(DEFAULT_DATA));
 
 let mainSection = "hayday";
@@ -1175,28 +1187,59 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const cleanImg = (v) => { v = (v || "").trim(); return /^(https?:\/\/|data:image\/)/i.test(v) ? v : ""; };
 const ic = (x) => x.img ? `<img src="${esc(x.img)}" alt="" style="width:56px;height:56px;object-fit:contain;border-radius:10px" loading="lazy" onerror="this.outerHTML='📦'">` : esc(x.i || "📦");
 const BULK_QTY = 100;
-const bulkPrice = (t, x) =>
-  x.p100 > 0 ? x.p100 : (t === "snack" && CFG.snackBulk > 0 ? CFG.snackBulk : 0);
+const UP_SET_QTY = 89; // ของอัพ: 1 ชุด = 89 ชิ้น
+const qLbl = (t, q) => (t === "up" ? `${q} ชุด (${q * UP_SET_QTY} ชิ้น)` : `${q}`);
+const pureP = () => (CFG.snackPure > 0 ? CFG.snackPure : CFG.snackBulk > 0 ? CFG.snackBulk : 0);
+const mixP = () => (CFG.snackMix > 0 ? CFG.snackMix : CFG.snackBulk > 0 ? CFG.snackBulk : 0);
+const bulkPrice = (t, x) => (x.p100 > 0 ? x.p100 : t === "snack" ? pureP() : 0);
 const unitPrice = (t, x, qty) => {
   if (!isHdMinCat(t)) return x.p;
-  if (x.p100 > 0) return qty >= BULK_QTY ? x.p100 / BULK_QTY : x.p / 10;
-  if (t === "snack" && CFG.snackBulk > 0 && tc("snack") >= BULK_QTY) return CFG.snackBulk / BULK_QTY;
-  return x.p / 10;
+  return x.p100 > 0 && qty >= BULK_QTY ? x.p100 / BULK_QTY : x.p / 10;
 };
+// ขนม: ครบชุด 100 ชิ้นล้วน (ชนิดเดียว) = ราคาล้วน, ครบชุด 100 ชิ้นคละ = ราคาคละ, ที่เหลือคิดราคา 10 ชิ้นเดิม
+function snackSubs() {
+  const pure = pureP();
+  const mix = mixP();
+  const out = {};
+  const rem = [];
+  Object.entries(cart).forEach(([k, q]) => {
+    if (!k.startsWith("snack:")) return;
+    const x = DATA.snack?.[+k.split(":")[1]];
+    if (!x || soldOut(x)) return;
+    const unit = x.p100 > 0 ? x.p100 : pure;
+    const sets = unit > 0 ? Math.floor(q / BULK_QTY) : 0;
+    const r = q - sets * BULK_QTY;
+    out[k] = sets * unit;
+    rem.push({ k, r, base: x.p / 10, pool: !(x.p100 > 0) });
+  });
+  const pool = rem.filter((o) => o.pool).reduce((a, o) => a + o.r, 0);
+  let take = mix > 0 ? Math.floor(pool / BULK_QTY) * BULK_QTY : 0;
+  rem.forEach((o) => {
+    const t = o.pool ? Math.min(o.r, take) : 0;
+    take -= t;
+    out[o.k] = Math.round((out[o.k] + t * (mix / BULK_QTY) + (o.r - t) * o.base) * 100) / 100;
+  });
+  return out;
+}
 function updateMinMsg() {
   const m = $("minmsg");
   if (!m) return;
-  if (tab === "snack" && CFG.snackBulk > 0) {
+  const pure = pureP();
+  const mix = mixP();
+  if (tab === "snack" && (pure > 0 || mix > 0)) {
     const n = tc("snack");
+    const parts = [];
+    if (pure > 0) parts.push(`ล้วน ${fmt(pure)}฿`);
+    if (mix > 0) parts.push(`คละ ${fmt(mix)}฿`);
     m.textContent = n >= BULK_QTY
-      ? `🎉 ซื้อขนมรวมครบ ${BULK_QTY} ชิ้นแล้ว ได้ราคา ${fmt(CFG.snackBulk)}฿ ต่อ ${BULK_QTY} ชิ้น`
-      : `🍰 ซื้อขนมรวมกันครบ ${BULK_QTY} ชิ้น (ปนชนิดได้) ราคาเหลือ ${fmt(CFG.snackBulk)}฿ ต่อ ${BULK_QTY} ชิ้น · ตอนนี้ ${n} ชิ้น`;
+      ? `🎉 ขนมครบชุด 100 ชิ้นแล้ว (ต่อชุด ${parts.join(" · ")}) · ตอนนี้ ${n} ชิ้น`
+      : `🍰 ขนมครบชุด 100 ชิ้น ต่อชุด ${parts.join(" · ")} (คละชนิดได้ 200, 300 ชิ้น ก็ได้ราคาชุด) · ตอนนี้ ${n} ชิ้น`;
   } else {
     m.textContent = `⚠️ สั่งซื้อขั้นต่ำ ${MIN_HAYDAY_QTY} ชิ้นต่อรายการ`;
   }
 }
 const hasStock = (x) => typeof x.stock === "number" && !isNaN(x.stock);
-const soldOut = (x) => !!x.oos || (hasStock(x) && x.stock <= 0);
+const soldOut = (x) => !!x.oos || !!x.hide || (hasStock(x) && x.stock <= 0);
 const isHdMinCat = (t) => ["snack", "mat", "tool"].includes(t);
 const isHdGridCat = (t) => ["snack", "mat", "tool", "up"].includes(t);
 const key = (t, i) => t + ":" + i;
@@ -1394,7 +1437,7 @@ function render() {
 // ==========================================
 // รีวิว & เช็คเครดิต
 // ==========================================
-const SPECIAL = { credit: "✅ เช็คเครดิต", reviews: "⭐ รีวิว" };
+const SPECIAL = { rec: "💖 แนะนำ", credit: "✅ เช็คเครดิต", reviews: "⭐ รีวิว" };
 const isSpecial = (t) => Object.prototype.hasOwnProperty.call(SPECIAL, t);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const rv = { name: "", stars: 5, text: "" };
@@ -1418,7 +1461,12 @@ function mergeSocial(local, remote) {
     comments: union(lc.find((z) => z.id === c.id)?.comments, rc.find((z) => z.id === c.id)?.comments)
       .sort((a, b) => a.t - b.t).slice(-50)
   }));
-  return { reviews, credits, del: [...del].slice(-300) };
+  const recs = union(local.recs, remote.recs).sort((a, b) => b.t - a.t);
+  const likes = {};
+  new Set([...Object.keys(local.likes || {}), ...Object.keys(remote.likes || {})]).forEach((k) => {
+    if (!del.has(k)) likes[k] = [...new Set([...((local.likes || {})[k] || []), ...((remote.likes || {})[k] || [])])];
+  });
+  return { reviews, credits, recs, likes, del: [...del].slice(-300) };
 }
 
 function saveSocial() {
@@ -1441,7 +1489,7 @@ function renderSpecial() {
   const main = $("main");
   if (!main) return;
   if ($("tools")) $("tools").innerHTML = "";
-  main.innerHTML = `<div class="soc" id="g">${tab === "reviews" ? reviewsHtml() : creditHtml()}</div>`;
+  main.innerHTML = `<div class="soc" id="g">${tab === "reviews" ? reviewsHtml() : tab === "rec" ? recHtml() : creditHtml()}</div>`;
 }
 
 function reviewsHtml() {
@@ -1459,11 +1507,87 @@ function reviewsHtml() {
     ${list.map((r) => `<div class="soc-card">
       <div class="soc-top"><b>${esc(r.name)}</b><span class="star">${starsTxt(r.stars)}</span></div>
       <div class="soc-txt">${esc(r.text)}</div>
+      ${r.reply ? `<div class="soc-reply">🏪 ร้านตอบ: ${esc(r.reply)}</div>` : ""}
+      ${isAdmin ? `<div style="display:flex;gap:4px;margin-top:4px"><input id="rp-${r.id}" maxlength="200" placeholder="ตอบรีวิวนี้" value="${esc(r.reply || "")}" style="margin:0"><button class="soc-btn" style="width:auto;margin:0;padding:0 12px" onclick="replyReview('${r.id}')">ตอบ</button></div>` : ""}
       <div class="soc-meta">${dateTh(r.t)}${isAdmin ? ` · <a href="#" onclick="delSocial('review','${r.id}');return false">🗑️ ลบ</a>` : ""}</div>
     </div>`).join("")}`;
 }
 
+function replyReview(id) {
+  if (!isAdmin) return;
+  const r = (CFG.reviews || []).find((z) => z.id === id);
+  if (!r) return;
+  r.reply = $("rp-" + id).value.trim().slice(0, 200);
+  saveSocial(); renderSpecial(); toast("✅ บันทึกคำตอบแล้ว");
+}
+
+const vid = (() => { try { let v = localStorage.getItem("nk_vid"); if (!v) { v = uid(); localStorage.setItem("nk_vid", v); } return v; } catch (_) { return uid(); } })();
+function recHtml() {
+  const list = CFG.recs || [];
+  return `${isAdmin ? `<button class="soc-btn" style="margin-bottom:10px" onclick="openRecForm()">➕ เพิ่มรายการแนะนำ (แอดมิน)</button>` : ""}
+    <div class="soc-card"><h3>💖 ร้านแนะนำ</h3><div class="soc-avg">ของที่ร้านอยากแนะนำ กดหัวใจให้ได้เลย</div></div>
+    ${list.length ? list.map((r) => {
+      const ls = (CFG.likes || {})[r.id] || [];
+      const me = ls.includes(vid);
+      return `<div class="soc-card">
+        ${cleanImg(r.img) ? `<img src="${esc(r.img)}" alt="" loading="lazy" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px" onerror="this.remove()">` : ""}
+        <div class="soc-top"><b>${esc(r.title)}</b><button class="heart ${me ? "on" : ""}" onclick="likeRec('${r.id}')">${me ? "❤️" : "🤍"} ${ls.length}</button></div>
+        <div class="soc-txt">${esc(r.note || "")}</div>
+        ${isAdmin ? `<div class="soc-meta"><a href="#" onclick="openRecForm('${r.id}');return false">✏️ แก้ไข</a> · <a href="#" onclick="delSocial('rec','${r.id}');return false">🗑️ ลบ</a></div>` : ""}
+      </div>`;
+    }).join("") : `<div class="empty">ยังไม่มีรายการแนะนำ</div>`}`;
+}
+function likeRec(id) {
+  const a = (CFG.likes || (CFG.likes = {}))[id] || [];
+  if (a.includes(vid)) return toast("💖 คุณกดหัวใจไปแล้ว");
+  CFG.likes[id] = [...a, vid];
+  saveSocial(); renderSpecial();
+}
+function openRecForm(id) {
+  if (!isAdmin) return;
+  const r = (CFG.recs || []).find((z) => z.id === id) || {};
+  $("mb").innerHTML = `<h3>💖 ${id ? "แก้ไข" : "เพิ่ม"}รายการแนะนำ</h3><div class="fm">
+    <label>ชื่อ</label><input id="rc-title" maxlength="60" value="${esc(r.title || "")}">
+    <label>รายละเอียด</label><textarea id="rc-note" maxlength="300" rows="3" style="width:100%;box-sizing:border-box">${esc(r.note || "")}</textarea>
+    <label>ลิงก์รูป (ถ้ามี)</label><input id="rc-img" type="url" value="${esc(r.img || "")}" placeholder="https://...jpg">
+    <button class="soc-btn" onclick="saveRec('${id || ""}')">บันทึก</button>
+    <button class="soc-btn alt" onclick="closeM()">ปิด</button></div>`;
+  show();
+}
+function saveRec(id) {
+  if (!isAdmin) return;
+  const title = $("rc-title").value.trim().slice(0, 60);
+  if (!title) return toast("⚠️ ใส่ชื่อรายการแนะนำ");
+  const rec = { title, note: $("rc-note").value.trim().slice(0, 300), img: cleanImg($("rc-img").value) };
+  if (id) CFG.recs = (CFG.recs || []).map((r) => (r.id === id ? { ...r, ...rec } : r));
+  else CFG.recs = [{ id: uid(), t: Date.now(), ...rec }, ...(CFG.recs || [])];
+  saveSocial(); closeM(); renderSpecial();
+}
+
+function makeBackup() {
+  const keys = ["news", "open", "musicUrl", "snackPure", "snackMix", "noComments", "reviews", "credits", "recs", "likes", "del"];
+  const b = { v: 1, data: DATA };
+  keys.forEach((k) => { if (CFG[k] !== undefined) b[k] = CFG[k]; });
+  $("bk-box").value = JSON.stringify(b);
+  toast("📤 สร้างข้อมูลสำรองแล้ว คัดลอกเก็บไว้ได้เลย");
+}
+function restoreBackup() {
+  try {
+    const b = JSON.parse($("bk-box").value);
+    if (!b || !b.data || typeof b.data !== "object") throw new Error("bad");
+    DATA = b.data;
+    ["news", "open", "musicUrl", "snackPure", "snackMix", "noComments", "reviews", "credits", "recs", "likes", "del"].forEach((k) => {
+      if (b[k] !== undefined) CFG[k] = b[k]; else delete CFG[k];
+    });
+    CFG.reviews = CFG.reviews || []; CFG.credits = CFG.credits || []; CFG.recs = CFG.recs || [];
+    CFG.likes = CFG.likes || {}; CFG.del = CFG.del || [];
+    saveAdminData(); applyShopConfig(); tabs(); render(); sum(); renderAdminSettingsTab();
+    toast("📥 กู้คืนข้อมูลร้านแล้ว");
+  } catch (_) { toast("⚠️ ข้อมูลสำรองไม่ถูกต้อง"); }
+}
+
 function postReview() {
+  if (CFG.noComments) return toast("⛔ ร้านปิดรับรีวิวชั่วคราว");
   const name = rv.name.trim().slice(0, 30);
   const text = rv.text.trim().slice(0, 300);
   if (!name || !text) return toast("⚠️ กรุณาใส่ชื่อและข้อความรีวิว");
@@ -1521,6 +1645,7 @@ function openCredit(id) {
 }
 
 function postComment(id) {
+  if (CFG.noComments) return toast("⛔ ร้านปิดรับความคิดเห็นชั่วคราว");
   const name = $("cm-name").value.trim().slice(0, 30);
   const text = $("cm-text").value.trim().slice(0, 200);
   cm.name = name;
@@ -1540,6 +1665,7 @@ function delSocial(kind, id, parent) {
   if (!isAdmin) return;
   CFG.del = [...(CFG.del || []), id].slice(-300);
   if (kind === "review") CFG.reviews = (CFG.reviews || []).filter((r) => r.id !== id);
+  if (kind === "rec") CFG.recs = (CFG.recs || []).filter((r) => r.id !== id);
   if (kind === "credit") CFG.credits = (CFG.credits || []).filter((c) => c.id !== id);
   if (kind === "comment") {
     const c = (CFG.credits || []).find((z) => z.id === parent);
@@ -1550,12 +1676,41 @@ function delSocial(kind, id, parent) {
   if (kind === "comment") openCredit(parent);
 }
 
+let undoBuf = null, undoTimer = null;
+function quickDel(t, idx) {
+  if (!isAdmin || !DATA[t] || !DATA[t][idx]) return;
+  undoBuf = { t, idx, it: DATA[t].splice(idx, 1)[0] };
+  Object.keys(cart).filter((k) => k.startsWith(t + ":")).forEach((k) => delete cart[k]);
+  saveAdminData(); grid(); tabs(); sum();
+  let b = $("undo-bar");
+  if (!b) { b = document.createElement("div"); b.id = "undo-bar"; document.body.appendChild(b); }
+  b.innerHTML = `<span>🗑️ ลบ “${esc(undoBuf.it.n)}” แล้ว</span><button onclick="undoDel()">เลิกทำ</button>`;
+  b.style.display = "flex";
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { b.style.display = "none"; undoBuf = null; }, 5000);
+}
+function undoDel() {
+  if (!undoBuf) return;
+  DATA[undoBuf.t].splice(undoBuf.idx, 0, undoBuf.it);
+  undoBuf = null;
+  $("undo-bar").style.display = "none";
+  saveAdminData(); grid(); tabs(); sum();
+}
+function quickOos(t, idx) {
+  const x = DATA[t] && DATA[t][idx];
+  if (!x) return;
+  x.oos = !x.oos;
+  saveAdminData(); grid();
+}
+
 function grid() {
   if (isSpecial(tab)) { renderSpecial(); return; }
   const g = $("g");
   if (!g) return;
   if (!DATA[tab]) DATA[tab] = [];
   let list = DATA[tab].map((x, idx) => ({ ...x, idx }));
+  if (!isAdmin) list = list.filter((x) => !x.hide);
+  list.sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0));
 
   if (q.trim()) {
     list = list.filter((x) => x.n.toLowerCase().includes(q.toLowerCase()));
@@ -1572,8 +1727,8 @@ function grid() {
       const n = cart[k] || 0;
       const oos = soldOut(x);
       const priceText = tab === "up"
-        ? `${fmt(x.p)} ฿ / ชิ้น`
-        : `10 ชิ้น ${fmt(x.p)}฿${bulkPrice(tab, x) > 0 ? ` · 100 ชิ้น ${fmt(bulkPrice(tab, x))}฿` : ""}`;
+        ? `1 ชุด = ${UP_SET_QTY} ชิ้น · ${fmt(x.p)} ฿ / ชุด`
+        : `10 ชิ้น ${fmt(x.p)}฿${bulkPrice(tab, x) > 0 ? ` · 100 ชิ้น${tab === "snack" ? "ล้วน" : ""} ${fmt(bulkPrice(tab, x))}฿` : ""}`;
       const showMinWarn = isHdMinCat(tab) && n > 0 && n < MIN_HAYDAY_QTY;
 
       return `<div class="it ${n && !oos ? "has" : ""} ${oos ? "oos" : ""}">
@@ -1590,7 +1745,8 @@ function grid() {
           <button ${oos ? "disabled" : `onclick="chg('${k}',1)"`}>+</button>
         </div>
         ${isHdMinCat(tab) ? `<div class="qa">${[1, 5, 10].map((d) => `<button ${oos ? "disabled" : `onclick="chg('${k}',${d})"`}>+${d}</button>`).join("")}</div>` : ""}
-        ${!oos && n ? `<div class="cn ${showMinWarn ? "bad" : ""}">เลือกแล้ว ${n} ชิ้น${showMinWarn ? ` (ขั้นต่ำ ${MIN_HAYDAY_QTY})` : ""}</div>` : ""}
+        ${isAdmin ? `<div class="adm-row"><button onclick="quickOos('${tab}',${x.idx})">${x.oos ? "✅ มีของ" : "🚫 หมด"}</button><button class="del" onclick="quickDel('${tab}',${x.idx})">✕ ลบ</button></div>` : ""}
+        ${!oos && n ? `<div class="cn ${showMinWarn ? "bad" : ""}">เลือกแล้ว ${tab === "up" ? `${n} ชุด (${n * UP_SET_QTY} ชิ้น)` : `${n} ชิ้น`}${showMinWarn ? ` (ขั้นต่ำ ${MIN_HAYDAY_QTY})` : ""}</div>` : ""}
       </div>`;
     }).join("");
   } else {
@@ -1613,6 +1769,7 @@ function grid() {
           <b>${oos ? 0 : n}</b>
           <button ${oos ? "disabled" : `onclick="chg('${k}',1)"`}>+</button>
         </div>
+        ${isAdmin ? `<div class="adm-row"><button onclick="quickOos('${tab}',${x.idx})">${x.oos ? "✅ มีของ" : "🚫 หมด"}</button><button class="del" onclick="quickDel('${tab}',${x.idx})">✕ ลบ</button></div>` : ""}
         ${!oos && n ? `<div class="cn">เลือกแล้ว ${n} ชิ้น</div>` : ""}
       </div>`;
     }).join("") + "</div>";
@@ -1639,17 +1796,19 @@ function chg(k, d) {
   tabs();
   sum();
   if (DATA[tt]?.[+ii]) {
-    toast(`${DATA[tt][+ii].n}: เลือกแล้ว ${n} ชิ้น`);
+    toast(`${DATA[tt][+ii].n}: เลือกแล้ว ${tt === "up" ? `${n} ชุด (${n * UP_SET_QTY} ชิ้น)` : `${n} ชิ้น`}`);
   }
 }
 
 function cartItems() {
+  const sn = snackSubs();
   return Object.entries(cart).map(([k, qty]) => {
     const [t, i] = k.split(":");
     const x = DATA[t]?.[+i];
     if (!x || soldOut(x)) return null;
     const per = unitPrice(t, x, qty);
-    return { n: x.n, qty, t, sub: per * qty, i: x.i, img: x.img || "", minLv: x.minLv || 0, isApp: t === "premium" || mainSection === "app" };
+    const sub = t === "snack" && sn[k] !== undefined ? sn[k] : per * qty;
+    return { n: x.n, qty, t, sub, i: x.i, img: x.img || "", minLv: x.minLv || 0, isApp: t === "premium" || mainSection === "app" };
   }).filter(Boolean);
 }
 
@@ -1658,7 +1817,7 @@ function cartTotal() {
 }
 
 function sum() {
-  const totalQty = cartItems().reduce((acc, item) => acc + item.qty, 0);
+  const totalQty = cartItems().reduce((acc, item) => acc + item.qty * (item.t === "up" ? UP_SET_QTY : 1), 0);
   if ($("cnt")) $("cnt").textContent = totalQty + " ชิ้น";
   updateMinMsg();
   if ($("tot")) $("tot").textContent = fmt(cartTotal()) + " ฿";
@@ -1682,7 +1841,7 @@ function openCart() {
   const needLv = Math.max(0, ...items.map((x) => x.minLv || 0));
 
   box.innerHTML = `<h3>🛒 รายการสั่งซื้อของคุณ</h3>
-    ${items.map((x) => `<div class="row"><span>${x.img ? `<img src="${esc(x.img)}" alt="" style="width:22px;height:22px;object-fit:contain;vertical-align:middle;border-radius:4px">` : esc(x.i)} ${esc(x.n)} × ${x.qty}</span><b>${fmt(x.sub)} ฿</b></div>`).join("")}
+    ${items.map((x) => `<div class="row"><span>${x.img ? `<img src="${esc(x.img)}" alt="" style="width:22px;height:22px;object-fit:contain;vertical-align:middle;border-radius:4px">` : esc(x.i)} ${esc(x.n)} × ${qLbl(x.t, x.qty)}</span><b>${fmt(x.sub)} ฿</b></div>`).join("")}
     <div class="fm">
       <label>👤 ชื่อลูกค้า *</label>
       <input placeholder="ชื่อของคุณ" value="${esc(cust.name)}" oninput="cust.name=this.value">
@@ -1743,7 +1902,7 @@ function goPaymentStep() {
   const totalAmount = cartTotal();
   const summaryText =
     `ออเดอร์ ${orderNo}\n` +
-    items.map((x) => `- ${x.n} x${x.qty}`).join("\n") +
+    items.map((x) => `- ${x.n} x${qLbl(x.t, x.qty)}`).join("\n") +
     (needLv ? `\nลูกค้ายืนยันเลเวลเกม ${needLv}+ แล้ว` : "") +
     `\nชื่อ: ${cust.name}` +
     `\nติดต่อ (${cust.ch}): ${cust.contact}` +
@@ -1864,7 +2023,8 @@ async function submitOrderWithSlip(orderNo, totalAmount) {
     contact: cust.contact.trim(),
     tag: effectiveTag,
     items: items.map((x) => ({ n: x.n, qty: x.qty, sub: x.sub })),
-    summaryLine: items.map((x) => `${x.n} x${x.qty}`).join(", "),
+    summaryLine: items.map((x) => `${x.n} x${qLbl(x.t, x.qty)}`).join(", "),
+    lines: items.map((x) => ({ t: x.t, n: x.n, q: x.qty })),
     total: totalAmount,
     hasSlip: !!slipDataUrl,
     slipUrl: slipDataUrl || "",
@@ -2037,11 +2197,12 @@ function renderAdminOrdersTab() {
           <div style="font-size:12px;color:var(--mut)">รายการ: ${esc(o.summaryLine)}</div>
           <div class="ad-row" style="justify-content:space-between">
             <b style="color:var(--pri)">ยอดรวม: ${fmt(o.total)} ฿</b>
-            <span style="font-size:12px;font-weight:700;color:${o.status === "ยืนยันสลิปแล้ว" ? "#2e7d32" : "#ff9800"}">${esc(o.status || "รอตรวจสอบ")}</span>
+            <span style="font-size:12px;font-weight:700;color:${o.status === "ยืนยันสลิปแล้ว" || o.status === "ส่งของแล้ว" ? "#2e7d32" : "#ff9800"}">${esc(o.status || "รอตรวจสอบ")}</span>
           </div>
           ${o.slipUrl ? `<div><img src="${o.slipUrl}" alt="สลิป" style="max-width:100%;max-height:180px;border-radius:10px;border:1px solid var(--line)"></div>` : `<div style="font-size:12px;color:#B71C1C">⚠️ ไม่ได้แนบสลิป</div>`}
           <div class="ad-row" style="justify-content:flex-end">
             <button class="btn sm-btn" style="background:#2e7d32" onclick="markOrderVerified(${idx})">✅ ยืนยันสลิปแล้ว</button>
+            <button class="btn sm-btn" style="background:#1565C0" onclick="markOrderShipped(${idx})">📦 ส่งของแล้ว</button>
             <button class="btn r sm-btn" onclick="deleteOrder(${idx})">ลบ</button>
           </div>
         </div>
@@ -2050,12 +2211,37 @@ function renderAdminOrdersTab() {
   `;
 }
 
+function cutStock(o) {
+  if (o.stockCut || !o.lines) return 0;
+  let c = 0;
+  o.lines.forEach((l) => {
+    const it = (DATA[l.t] || []).find((z) => z.n === l.n && hasStock(z));
+    if (it) { it.stock = Math.max(0, it.stock - l.q); c++; }
+  });
+  o.stockCut = true;
+  return c;
+}
+
 function markOrderVerified(idx) {
-  if (!CFG.orders[idx]) return;
-  CFG.orders[idx].status = "ยืนยันสลิปแล้ว";
+  const o = CFG.orders[idx];
+  if (!o) return;
+  o.status = "ยืนยันสลิปแล้ว";
+  const c = cutStock(o);
   saveAdminData();
   renderAdminOrdersTab();
-  toast("✅ ยืนยันสลิปออเดอร์แล้ว");
+  grid();
+  toast(c ? `✅ ยืนยันสลิปแล้ว และตัดจำนวนคงเหลือ ${c} รายการ` : "✅ ยืนยันสลิปออเดอร์แล้ว");
+}
+
+function markOrderShipped(idx) {
+  const o = CFG.orders[idx];
+  if (!o) return;
+  o.status = "ส่งของแล้ว";
+  cutStock(o);
+  saveAdminData();
+  renderAdminOrdersTab();
+  grid();
+  toast("📦 ทำเครื่องหมายส่งของแล้ว");
 }
 
 function deleteOrder(idx) {
@@ -2158,7 +2344,7 @@ function openEditItemModal(cat, idx) {
           <input id="ei-icon" value="${esc(item.i || "📦")}" style="width:100%">
         </div>
         <div style="flex:1">
-          <label>${isHdMinCat(cat) ? "ราคา 10 ชิ้น (บาท)" : "ราคา (บาท)"}</label>
+          <label>${isHdMinCat(cat) ? "ราคา 10 ชิ้น (บาท)" : cat === "up" ? `ราคาต่อ 1 ชุด (${UP_SET_QTY} ชิ้น) (บาท)` : "ราคา (บาท)"}</label>
           <input id="ei-price" type="number" step="0.1" value="${item.p}" style="width:100%">
         </div>
       </div>
@@ -2166,6 +2352,8 @@ function openEditItemModal(cat, idx) {
       <input id="ei-p100" type="number" min="0" step="0.1" inputmode="decimal" value="${item.p100 > 0 ? item.p100 : ""}" placeholder="เช่น 9" style="width:100%">` : ""}
       <label>🖼️ ลิงก์รูปภาพ (ขึ้นต้น https:// — ถ้าใส่จะใช้แทนอีโมจิ)</label>
       <input id="ei-img" type="url" inputmode="url" value="${esc(item.img || "")}" placeholder="https://...jpg" style="width:100%">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="ei-pin" ${item.pin ? "checked" : ""} style="width:18px;height:18px"> 📌 ปักหมุดไว้บนสุดของหมวด</label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="ei-hide" ${item.hide ? "checked" : ""} style="width:18px;height:18px"> 🙈 ซ่อนสินค้านี้จากหน้าร้าน (ไม่ลบ)</label>
       <label>🔒 เลเวลขั้นต่ำที่ซื้อได้ (เว้นว่าง = ไม่จำกัด)</label>
       <input id="ei-minlv" type="number" min="0" step="1" inputmode="numeric" value="${item.minLv || ""}" placeholder="เช่น 40">
       <label>📦 จำนวนคงเหลือ (เว้นว่าง = ไม่แสดงคำว่าเหลือ)</label>
@@ -2204,6 +2392,8 @@ function saveSingleItem(cat, idx) {
   const imgUrl = cleanImg($("ei-img").value);
   if (imgUrl) DATA[cat][idx].img = imgUrl;
   else delete DATA[cat][idx].img;
+  if ($("ei-pin").checked) DATA[cat][idx].pin = true; else delete DATA[cat][idx].pin;
+  if ($("ei-hide").checked) DATA[cat][idx].hide = true; else delete DATA[cat][idx].hide;
   const lvRaw = parseInt($("ei-minlv").value, 10);
   if (lvRaw > 0) DATA[cat][idx].minLv = lvRaw;
   else delete DATA[cat][idx].minLv;
@@ -2228,7 +2418,7 @@ function openAddNewItemModal() {
           <input id="ni-icon" value="🍓" style="width:100%">
         </div>
         <div style="flex:1">
-          <label>${isHdMinCat(adminCatTab) ? "ราคา 10 ชิ้น (บาท)" : "ราคา (บาท)"}</label>
+          <label>${isHdMinCat(adminCatTab) ? "ราคา 10 ชิ้น (บาท)" : adminCatTab === "up" ? `ราคาต่อ 1 ชุด (${UP_SET_QTY} ชิ้น) (บาท)` : "ราคา (บาท)"}</label>
           <input id="ni-price" type="number" step="0.1" value="25" style="width:100%">
         </div>
       </div>
@@ -2282,15 +2472,23 @@ function renderAdminSettingsTab() {
       <input value="${LOCKED_PROMPTPAY}" readonly>
       <label>📢 ข้อความแถบประกาศ</label>
       <input id="set-news" value="${esc(CFG.news || "📢 ใส่ใจทุกออเดอร์จ้า")}">
-      <label>🍰 ราคาขนมทุกชนิด เมื่อลูกค้าซื้อขนมรวมกันครบ 100 ชิ้น (บาทต่อ 100 ชิ้น — เว้นว่าง = ไม่ลดราคา)</label>
-      <input id="set-snackbulk" type="number" min="0" step="0.1" inputmode="decimal" value="${CFG.snackBulk > 0 ? CFG.snackBulk : ""}" placeholder="เช่น 9">
-      <div style="font-size:12px;color:var(--mut);margin:-2px 0 4px">ใช้กับขนมทุกชิ้นพร้อมกัน ถ้าตั้งราคา 100 ชิ้นเฉพาะสินค้าไว้แล้ว จะใช้ราคาเฉพาะสินค้านั้นแทน</div>
+      <label>🍰 ราคาขนม "ล้วน" ครบ 100 ชิ้น (ชนิดเดียวกัน 100/200/... ชิ้น — บาทต่อ 100 ชิ้น)</label>
+      <input id="set-snackpure" type="number" min="0" step="0.1" inputmode="decimal" value="${pureP() || ""}" placeholder="เช่น 9">
+      <label>🍰 ราคาขนม "คละ" ครบ 100 ชิ้น (คละหลายชนิดรวม 100/200/... ชิ้น — บาทต่อ 100 ชิ้น)</label>
+      <input id="set-snackmix" type="number" min="0" step="0.1" inputmode="decimal" value="${mixP() || ""}" placeholder="เช่น 10">
+      <div style="font-size:12px;color:var(--mut);margin:-2px 0 4px">ใช้กับขนมทุกชิ้น ถ้าไม่ครบชุด 100 ชิ้น ส่วนที่เหลือคิดราคา 10 ชิ้นเดิม เว้นว่าง = ไม่ลดราคา</div>
       <label>🎵 ลิงก์เพลงประกอบร้าน (MP3 / ลิงก์ไฟล์เสียง)</label>
       <input id="set-music" value="${esc(CFG.musicUrl || "")}" placeholder="https://example.com/song.mp3">
       <label>🔔 ลิงก์ Webhook แจ้งเตือนเมื่อมีสลิป/ออเดอร์</label>
       <input id="set-webhook" value="${esc(CFG.webhook || "")}" placeholder="https://discord.com/api/webhooks/...">
       <label>🔑 รหัสผ่านแอดมิน</label>
       <input id="set-pass" value="${esc(CFG.pass || "100950")}">
+    </div>
+    <div class="fm" style="margin-top:8px">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="set-nocm" ${CFG.noComments ? "checked" : ""} style="width:18px;height:18px"> ⛔ ปิดรับรีวิว/ความคิดเห็นชั่วคราว</label>
+      <label>💾 สำรอง/กู้คืนข้อมูลร้าน (สินค้า ราคา รีวิว แนะนำ ตั้งค่า)</label>
+      <textarea id="bk-box" rows="3" placeholder="กด 'สร้างข้อมูลสำรอง' แล้วคัดลอกข้อความไปเก็บ — ตอนกู้คืนให้วางที่นี่" style="width:100%;box-sizing:border-box"></textarea>
+      <div style="display:flex;gap:8px"><button class="btn g sm-btn" onclick="makeBackup()">📤 สร้างข้อมูลสำรอง</button><button class="btn g sm-btn" onclick="restoreBackup()">📥 กู้คืน</button></div>
     </div>
     <div style="display:flex;gap:8px;margin-top:10px">
       <button class="btn g sm-btn" onclick="resetStoreDefault()">รีเซ็ตสินค้า</button>
@@ -2302,9 +2500,12 @@ function renderAdminSettingsTab() {
 function saveStoreSettings() {
   CFG.open = $("set-open").checked;
   CFG.news = $("set-news").value.trim() || "📢 ใส่ใจทุกออเดอร์จ้า";
-  const sb = parseFloat($("set-snackbulk").value);
-  if (sb > 0) CFG.snackBulk = sb;
-  else delete CFG.snackBulk;
+  const sp = parseFloat($("set-snackpure").value);
+  const sm = parseFloat($("set-snackmix").value);
+  if (sp > 0) CFG.snackPure = sp; else delete CFG.snackPure;
+  if (sm > 0) CFG.snackMix = sm; else delete CFG.snackMix;
+  delete CFG.snackBulk;
+  CFG.noComments = $("set-nocm").checked;
   CFG.musicUrl = $("set-music").value.trim();
   CFG.webhook = $("set-webhook").value.trim();
   CFG.pass = $("set-pass").value.trim() || "100950";
