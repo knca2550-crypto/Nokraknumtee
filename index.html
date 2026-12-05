@@ -334,6 +334,28 @@ nav button.act {
   padding: 1px 7px;
 }
 
+.soc { max-width: 720px; margin: 0 auto; padding: 0 12px 20px; }
+.soc-card { background: var(--card); border: 2px solid var(--pri); border-radius: 16px; padding: 12px; margin-bottom: 10px; }
+.soc-card h3 { margin: 0 0 6px; color: var(--pri); }
+.soc input, .soc textarea, .cm-list + .fm input { width: 100%; box-sizing: border-box; margin: 4px 0; padding: 9px 10px; border: 1.5px solid #ddd; border-radius: 10px; font: inherit; }
+.soc-btn { width: 100%; margin-top: 6px; padding: 10px; border: 0; border-radius: 12px; background: var(--pri); color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; }
+.soc-btn.alt { background: #eee; color: #444; }
+.soc-avg { color: var(--mut); font-weight: 700; margin-bottom: 6px; }
+.soc-avg b { font-size: 22px; color: var(--pri); }
+.star { color: #F5A623; letter-spacing: 1px; }
+.star-pick button { border: 0; background: none; font-size: 28px; color: #ccc; cursor: pointer; padding: 0 2px; }
+.star-pick button.on { color: #F5A623; }
+.soc-top { display: flex; justify-content: space-between; align-items: center; }
+.soc-txt { margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+.soc-meta { font-size: 12px; color: var(--mut); }
+.cr-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.cr-tile { position: relative; aspect-ratio: 1 / 1; padding: 0; border: 2px solid var(--pri); border-radius: 14px; overflow: hidden; background: #fafafa; cursor: pointer; }
+.cr-tile img, .cr-bad { width: 100%; height: 100%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 36px; }
+.cr-cap { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 700; padding: 4px 6px; text-align: left; }
+.cr-cnt { position: absolute; top: 6px; right: 6px; background: #fff; color: var(--pri); font-size: 12px; font-weight: 800; border-radius: 10px; padding: 1px 7px; }
+.cm-list { max-height: 28vh; overflow: auto; margin: 8px 0; }
+.cm-item { padding: 6px 0; border-bottom: 1px solid #eee; word-break: break-word; }
+
 .stk {
   position: absolute;
   top: -9px;
@@ -1093,14 +1115,18 @@ const SECTIONS = {
       ["mat", "🧈 วัตถุดิบ"],
       ["tool", "💣 อุปกรณ์ทำลายล้าง"],
       ["coin", "🪙 เหรียญ"],
-      ["up", "⬆️ ของอัพ"]
+      ["up", "⬆️ ของอัพ"],
+      ["credit", "✅ เช็คเครดิต"],
+      ["reviews", "⭐ รีวิว"]
     ]
   },
   app: {
     label: "📱 แอปพรีเมียม",
     slogan: "ร้านค้าแอปพรีเมียม",
     tabs: [
-      ["premium", "✨ แอปพรีเมียม"]
+      ["premium", "✨ แอปพรีเมียม"],
+      ["credit", "✅ เช็คเครดิต"],
+      ["reviews", "⭐ รีวิว"]
     ]
   }
 };
@@ -1125,6 +1151,9 @@ try {
   if (saved && typeof saved === "object") CFG = { ...CFG, ...saved };
 } catch (_) {}
 if (!Array.isArray(CFG.orders)) CFG.orders = [];
+if (!Array.isArray(CFG.reviews)) CFG.reviews = [];
+if (!Array.isArray(CFG.credits)) CFG.credits = [];
+if (!Array.isArray(CFG.del)) CFG.del = [];
 let DATA = CFG.customData ? CFG.customData : JSON.parse(JSON.stringify(DEFAULT_DATA));
 
 let mainSection = "hayday";
@@ -1228,7 +1257,8 @@ function updateNotifBadge() {
 window.applyRemoteConfig = function (remoteCfg) {
   try {
     const prevLen = (CFG.orders || []).length;
-    CFG = { ...CFG, ...remoteCfg };
+    const social = mergeSocial(CFG, remoteCfg);
+    CFG = { ...CFG, ...remoteCfg, ...social };
     if (!Array.isArray(CFG.orders)) CFG.orders = [];
     DATA = CFG.customData ? CFG.customData : JSON.parse(JSON.stringify(DEFAULT_DATA));
     persistLocal();
@@ -1329,6 +1359,7 @@ function setTab(k) {
 }
 
 function render() {
+  if (isSpecial(tab)) { renderSpecial(); return; }
   const showSearch = isHdMinCat(tab) || mainSection === "app";
   if ($("tools")) {
     $("tools").innerHTML = showSearch
@@ -1341,7 +1372,167 @@ function render() {
   grid();
 }
 
+// ==========================================
+// รีวิว & เช็คเครดิต
+// ==========================================
+const SPECIAL = { credit: "✅ เช็คเครดิต", reviews: "⭐ รีวิว" };
+const isSpecial = (t) => Object.prototype.hasOwnProperty.call(SPECIAL, t);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const rv = { name: "", stars: 5, text: "" };
+const cm = { name: "", text: "" };
+let lastPost = 0;
+
+function mergeSocial(local, remote) {
+  const del = new Set([...(local.del || []), ...(remote.del || [])]);
+  const union = (a, b) => {
+    const m = new Map();
+    [...(a || []), ...(b || [])].forEach((x) => {
+      if (x && x.id && !del.has(x.id)) m.set(x.id, { ...(m.get(x.id) || {}), ...x });
+    });
+    return [...m.values()];
+  };
+  const reviews = union(local.reviews, remote.reviews).sort((a, b) => b.t - a.t).slice(0, 100);
+  const lc = local.credits || [];
+  const rc = remote.credits || [];
+  const credits = union(lc, rc).sort((a, b) => b.t - a.t).map((c) => ({
+    ...c,
+    comments: union(lc.find((z) => z.id === c.id)?.comments, rc.find((z) => z.id === c.id)?.comments)
+      .sort((a, b) => a.t - b.t).slice(-50)
+  }));
+  return { reviews, credits, del: [...del].slice(-300) };
+}
+
+function saveSocial() {
+  persistLocal();
+  if (window.cloudSync && window.cloudSync.ready) window.cloudSync.save(CFG);
+}
+
+function canPost() {
+  if (Date.now() - lastPost < 15000) {
+    toast("⏳ รอสักครู่ก่อนส่งอีกครั้งนะ");
+    return false;
+  }
+  return true;
+}
+
+const dateTh = (t) => new Date(t).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
+const starsTxt = (n) => "★".repeat(n) + "☆".repeat(5 - n);
+
+function renderSpecial() {
+  const main = $("main");
+  if (!main) return;
+  if ($("tools")) $("tools").innerHTML = "";
+  main.innerHTML = `<div class="soc" id="g">${tab === "reviews" ? reviewsHtml() : creditHtml()}</div>`;
+}
+
+function reviewsHtml() {
+  const list = CFG.reviews || [];
+  const avg = list.length ? list.reduce((a, r) => a + r.stars, 0) / list.length : 0;
+  return `
+    <div class="soc-card">
+      <h3>⭐ รีวิวจากลูกค้า</h3>
+      <div class="soc-avg">${list.length ? `<b>${avg.toFixed(1)}</b> <span class="star">${starsTxt(Math.round(avg))}</span> · ${list.length} รีวิว` : "ยังไม่มีรีวิว มาเป็นคนแรกเลย!"}</div>
+      <input maxlength="30" placeholder="ชื่อของคุณ" value="${esc(rv.name)}" oninput="rv.name=this.value">
+      <div class="star-pick">${[1, 2, 3, 4, 5].map((n) => `<button class="${n <= rv.stars ? "on" : ""}" onclick="rv.stars=${n};renderSpecial()">★</button>`).join("")}</div>
+      <textarea maxlength="300" rows="3" placeholder="เล่าประสบการณ์ที่ได้รับ..." oninput="rv.text=this.value">${esc(rv.text)}</textarea>
+      <button class="soc-btn" onclick="postReview()">ส่งรีวิว</button>
+    </div>
+    ${list.map((r) => `<div class="soc-card">
+      <div class="soc-top"><b>${esc(r.name)}</b><span class="star">${starsTxt(r.stars)}</span></div>
+      <div class="soc-txt">${esc(r.text)}</div>
+      <div class="soc-meta">${dateTh(r.t)}${isAdmin ? ` · <a href="#" onclick="delSocial('review','${r.id}');return false">🗑️ ลบ</a>` : ""}</div>
+    </div>`).join("")}`;
+}
+
+function postReview() {
+  const name = rv.name.trim().slice(0, 30);
+  const text = rv.text.trim().slice(0, 300);
+  if (!name || !text) return toast("⚠️ กรุณาใส่ชื่อและข้อความรีวิว");
+  if (!canPost()) return;
+  lastPost = Date.now();
+  CFG.reviews = [{ id: uid(), name, text, stars: rv.stars, t: Date.now() }, ...(CFG.reviews || [])].slice(0, 100);
+  rv.text = "";
+  saveSocial();
+  renderSpecial();
+  toast("✅ ขอบคุณสำหรับรีวิวนะ");
+}
+
+function creditHtml() {
+  const list = CFG.credits || [];
+  return `
+    ${isAdmin ? `<div class="soc-card">
+      <h3>➕ เพิ่มรูปเช็คเครดิต (แอดมิน)</h3>
+      <input id="cr-img" type="url" inputmode="url" placeholder="ลิงก์รูป https://...jpg">
+      <input id="cr-cap" maxlength="80" placeholder="คำอธิบายใต้รูป (ถ้ามี)">
+      <button class="soc-btn" onclick="addCredit()">เพิ่มรูป</button>
+    </div>` : ""}
+    <div class="soc-card"><h3>✅ เช็คเครดิตร้าน</h3><div class="soc-avg">กดที่รูปเพื่อดูภาพใหญ่และแสดงความคิดเห็น</div></div>
+    <div class="cr-grid">${list.length ? list.map((c) => `<button class="cr-tile" onclick="openCredit('${c.id}')">
+      <img src="${esc(c.img)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;cr-bad&quot;>🖼️</div>'">
+      <span class="cr-cap">${esc(c.cap || "")}</span>
+      <span class="cr-cnt">💬 ${(c.comments || []).length}</span>
+    </button>`).join("") : `<div class="empty">ยังไม่มีรูปเช็คเครดิต</div>`}</div>`;
+}
+
+function addCredit() {
+  const img = cleanImg($("cr-img").value);
+  if (!img) return toast("⚠️ ใส่ลิงก์รูปที่ขึ้นต้นด้วย https://");
+  CFG.credits = [{ id: uid(), img, cap: $("cr-cap").value.trim().slice(0, 80), t: Date.now(), comments: [] }, ...(CFG.credits || [])];
+  saveSocial();
+  renderSpecial();
+  toast("✅ เพิ่มรูปแล้ว");
+}
+
+function openCredit(id) {
+  const c = (CFG.credits || []).find((z) => z.id === id);
+  if (!c) return;
+  $("mb").innerHTML = `
+    <h3>✅ เช็คเครดิต</h3>
+    <img src="${esc(c.img)}" alt="" style="width:100%;max-height:50vh;object-fit:contain;border-radius:12px;background:#f5f5f5">
+    ${c.cap ? `<div style="font-weight:700;margin:6px 0">${esc(c.cap)}</div>` : ""}
+    ${isAdmin ? `<a href="#" style="color:#B71C1C;font-weight:800" onclick="delSocial('credit','${c.id}');closeM();return false">🗑️ ลบรูปนี้</a>` : ""}
+    <div class="cm-list">${(c.comments || []).map((m) => `<div class="cm-item"><b>${esc(m.name)}</b> <span class="soc-meta">${dateTh(m.t)}${isAdmin ? ` · <a href="#" onclick="delSocial('comment','${m.id}','${c.id}');return false">🗑️</a>` : ""}</span><div>${esc(m.text)}</div></div>`).join("") || `<div class="soc-meta">ยังไม่มีความคิดเห็น</div>`}</div>
+    <div class="fm">
+      <input id="cm-name" maxlength="30" placeholder="ชื่อของคุณ" value="${esc(cm.name)}">
+      <input id="cm-text" maxlength="200" placeholder="พิมพ์ความคิดเห็น..." value="${esc(cm.text)}">
+      <button class="soc-btn" onclick="postComment('${c.id}')">ส่งความคิดเห็น</button>
+      <button class="soc-btn alt" onclick="closeM()">ปิด</button>
+    </div>`;
+  show();
+}
+
+function postComment(id) {
+  const name = $("cm-name").value.trim().slice(0, 30);
+  const text = $("cm-text").value.trim().slice(0, 200);
+  cm.name = name;
+  if (!name || !text) return toast("⚠️ กรุณาใส่ชื่อและความคิดเห็น");
+  if (!canPost()) return;
+  const c = (CFG.credits || []).find((z) => z.id === id);
+  if (!c) return;
+  lastPost = Date.now();
+  c.comments = [...(c.comments || []), { id: uid(), name, text, t: Date.now() }].slice(-50);
+  cm.text = "";
+  saveSocial();
+  openCredit(id);
+  renderSpecial();
+}
+
+function delSocial(kind, id, parent) {
+  if (!isAdmin) return;
+  CFG.del = [...(CFG.del || []), id].slice(-300);
+  if (kind === "review") CFG.reviews = (CFG.reviews || []).filter((r) => r.id !== id);
+  if (kind === "credit") CFG.credits = (CFG.credits || []).filter((c) => c.id !== id);
+  if (kind === "comment") {
+    const c = (CFG.credits || []).find((z) => z.id === parent);
+    if (c) c.comments = (c.comments || []).filter((m) => m.id !== id);
+  }
+  saveSocial();
+  renderSpecial();
+  if (kind === "comment") openCredit(parent);
+}
+
 function grid() {
+  if (isSpecial(tab)) { renderSpecial(); return; }
   const g = $("g");
   if (!g) return;
   if (!DATA[tab]) DATA[tab] = [];
