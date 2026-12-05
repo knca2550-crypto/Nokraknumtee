@@ -1175,8 +1175,26 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const cleanImg = (v) => { v = (v || "").trim(); return /^(https?:\/\/|data:image\/)/i.test(v) ? v : ""; };
 const ic = (x) => x.img ? `<img src="${esc(x.img)}" alt="" style="width:56px;height:56px;object-fit:contain;border-radius:10px" loading="lazy" onerror="this.outerHTML='📦'">` : esc(x.i || "📦");
 const BULK_QTY = 100;
-const unitPrice = (t, x, qty) =>
-  !isHdMinCat(t) ? x.p : (x.p100 > 0 && qty >= BULK_QTY ? x.p100 / BULK_QTY : x.p / 10);
+const bulkPrice = (t, x) =>
+  x.p100 > 0 ? x.p100 : (t === "snack" && CFG.snackBulk > 0 ? CFG.snackBulk : 0);
+const unitPrice = (t, x, qty) => {
+  if (!isHdMinCat(t)) return x.p;
+  if (x.p100 > 0) return qty >= BULK_QTY ? x.p100 / BULK_QTY : x.p / 10;
+  if (t === "snack" && CFG.snackBulk > 0 && tc("snack") >= BULK_QTY) return CFG.snackBulk / BULK_QTY;
+  return x.p / 10;
+};
+function updateMinMsg() {
+  const m = $("minmsg");
+  if (!m) return;
+  if (tab === "snack" && CFG.snackBulk > 0) {
+    const n = tc("snack");
+    m.textContent = n >= BULK_QTY
+      ? `🎉 ซื้อขนมรวมครบ ${BULK_QTY} ชิ้นแล้ว ได้ราคา ${fmt(CFG.snackBulk)}฿ ต่อ ${BULK_QTY} ชิ้น`
+      : `🍰 ซื้อขนมรวมกันครบ ${BULK_QTY} ชิ้น (ปนชนิดได้) ราคาเหลือ ${fmt(CFG.snackBulk)}฿ ต่อ ${BULK_QTY} ชิ้น · ตอนนี้ ${n} ชิ้น`;
+  } else {
+    m.textContent = `⚠️ สั่งซื้อขั้นต่ำ ${MIN_HAYDAY_QTY} ชิ้นต่อรายการ`;
+  }
+}
 const hasStock = (x) => typeof x.stock === "number" && !isNaN(x.stock);
 const soldOut = (x) => !!x.oos || (hasStock(x) && x.stock <= 0);
 const isHdMinCat = (t) => ["snack", "mat", "tool"].includes(t);
@@ -1343,6 +1361,7 @@ function tabs() {
   const sec = SECTIONS[mainSection] || SECTIONS.hayday;
   const minMsg = $("minmsg");
   if (minMsg) minMsg.style.display = isHdMinCat(tab) ? "" : "none";
+  updateMinMsg();
   if ($("tabs")) {
     $("tabs").innerHTML = sec.tabs.map(([k, label]) => {
       const c = tc(k);
@@ -1554,7 +1573,7 @@ function grid() {
       const oos = soldOut(x);
       const priceText = tab === "up"
         ? `${fmt(x.p)} ฿ / ชิ้น`
-        : `10 ชิ้น ${fmt(x.p)}฿${x.p100 > 0 ? ` · 100 ชิ้น ${fmt(x.p100)}฿` : ""}`;
+        : `10 ชิ้น ${fmt(x.p)}฿${bulkPrice(tab, x) > 0 ? ` · 100 ชิ้น ${fmt(bulkPrice(tab, x))}฿` : ""}`;
       const showMinWarn = isHdMinCat(tab) && n > 0 && n < MIN_HAYDAY_QTY;
 
       return `<div class="it ${n && !oos ? "has" : ""} ${oos ? "oos" : ""}">
@@ -1641,6 +1660,7 @@ function cartTotal() {
 function sum() {
   const totalQty = cartItems().reduce((acc, item) => acc + item.qty, 0);
   if ($("cnt")) $("cnt").textContent = totalQty + " ชิ้น";
+  updateMinMsg();
   if ($("tot")) $("tot").textContent = fmt(cartTotal()) + " ฿";
 }
 
@@ -2262,6 +2282,9 @@ function renderAdminSettingsTab() {
       <input value="${LOCKED_PROMPTPAY}" readonly>
       <label>📢 ข้อความแถบประกาศ</label>
       <input id="set-news" value="${esc(CFG.news || "📢 ใส่ใจทุกออเดอร์จ้า")}">
+      <label>🍰 ราคาขนมทุกชนิด เมื่อลูกค้าซื้อขนมรวมกันครบ 100 ชิ้น (บาทต่อ 100 ชิ้น — เว้นว่าง = ไม่ลดราคา)</label>
+      <input id="set-snackbulk" type="number" min="0" step="0.1" inputmode="decimal" value="${CFG.snackBulk > 0 ? CFG.snackBulk : ""}" placeholder="เช่น 9">
+      <div style="font-size:12px;color:var(--mut);margin:-2px 0 4px">ใช้กับขนมทุกชิ้นพร้อมกัน ถ้าตั้งราคา 100 ชิ้นเฉพาะสินค้าไว้แล้ว จะใช้ราคาเฉพาะสินค้านั้นแทน</div>
       <label>🎵 ลิงก์เพลงประกอบร้าน (MP3 / ลิงก์ไฟล์เสียง)</label>
       <input id="set-music" value="${esc(CFG.musicUrl || "")}" placeholder="https://example.com/song.mp3">
       <label>🔔 ลิงก์ Webhook แจ้งเตือนเมื่อมีสลิป/ออเดอร์</label>
@@ -2279,6 +2302,9 @@ function renderAdminSettingsTab() {
 function saveStoreSettings() {
   CFG.open = $("set-open").checked;
   CFG.news = $("set-news").value.trim() || "📢 ใส่ใจทุกออเดอร์จ้า";
+  const sb = parseFloat($("set-snackbulk").value);
+  if (sb > 0) CFG.snackBulk = sb;
+  else delete CFG.snackBulk;
   CFG.musicUrl = $("set-music").value.trim();
   CFG.webhook = $("set-webhook").value.trim();
   CFG.pass = $("set-pass").value.trim() || "100950";
