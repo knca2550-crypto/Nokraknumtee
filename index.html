@@ -356,6 +356,9 @@ nav button.act {
 .cm-list { max-height: 28vh; overflow: auto; margin: 8px 0; }
 .cm-item { padding: 6px 0; border-bottom: 1px solid #eee; word-break: break-word; }
 
+.cm-del { border: 0; border-radius: 8px; background: #B71C1C; color: #fff; font-weight: 800; font-size: 12px; padding: 3px 9px; cursor: pointer; margin-left: 6px; }
+.cm-grp { border: 1.5px solid var(--line); border-radius: 12px; padding: 8px; margin-bottom: 8px; }
+.cm-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 5px 0; border-bottom: 1px solid #eee; word-break: break-word; font-size: 13px; }
 .adm-row { display: flex; gap: 4px; margin-top: 6px; }
 .adm-row button { flex: 1; border: 0; border-radius: 8px; padding: 4px 0; font-size: 12px; font-weight: 800; background: #ff9800; color: #fff; cursor: pointer; }
 .adm-row button.del { background: #B71C1C; }
@@ -1634,7 +1637,8 @@ function openCredit(id) {
     <img src="${esc(c.img)}" alt="" style="width:100%;max-height:50vh;object-fit:contain;border-radius:12px;background:#f5f5f5">
     ${c.cap ? `<div style="font-weight:700;margin:6px 0">${esc(c.cap)}</div>` : ""}
     ${isAdmin ? `<a href="#" style="color:#B71C1C;font-weight:800" onclick="delSocial('credit','${c.id}');closeM();return false">🗑️ ลบรูปนี้</a>` : ""}
-    <div class="cm-list">${(c.comments || []).map((m) => `<div class="cm-item"><b>${esc(m.name)}</b> <span class="soc-meta">${dateTh(m.t)}${isAdmin ? ` · <a href="#" onclick="delSocial('comment','${m.id}','${c.id}');return false">🗑️</a>` : ""}</span><div>${esc(m.text)}</div></div>`).join("") || `<div class="soc-meta">ยังไม่มีความคิดเห็น</div>`}</div>
+    ${isAdmin && (c.comments || []).length ? `<button class="cm-del" style="margin:6px 0" onclick="clearComments('${c.id}')">🗑️ ลบความเห็นทั้งหมดของรูปนี้</button>` : ""}
+    <div class="cm-list">${(c.comments || []).map((m) => `<div class="cm-item"><b>${esc(m.name)}</b> <span class="soc-meta">${dateTh(m.t)}</span>${isAdmin ? `<button class="cm-del" onclick="delSocial('comment','${m.id}','${c.id}')">🗑️ ลบ</button>` : ""}<div>${esc(m.text)}</div></div>`).join("") || `<div class="soc-meta">ยังไม่มีความคิดเห็น</div>`}</div>
     <div class="fm">
       <input id="cm-name" maxlength="30" placeholder="ชื่อของคุณ" value="${esc(cm.name)}">
       <input id="cm-text" maxlength="200" placeholder="พิมพ์ความคิดเห็น..." value="${esc(cm.text)}">
@@ -1661,7 +1665,7 @@ function postComment(id) {
   renderSpecial();
 }
 
-function delSocial(kind, id, parent) {
+function delSocial(kind, id, parent, quiet) {
   if (!isAdmin) return;
   CFG.del = [...(CFG.del || []), id].slice(-300);
   if (kind === "review") CFG.reviews = (CFG.reviews || []).filter((r) => r.id !== id);
@@ -1672,8 +1676,43 @@ function delSocial(kind, id, parent) {
     if (c) c.comments = (c.comments || []).filter((m) => m.id !== id);
   }
   saveSocial();
-  renderSpecial();
+  if (quiet) { renderAdminPanel(); return; }
+  if (isSpecial(tab)) renderSpecial();
   if (kind === "comment") openCredit(parent);
+}
+
+function clearComments(cid) {
+  if (!isAdmin) return;
+  const c = (CFG.credits || []).find((z) => z.id === cid);
+  if (!c) return;
+  CFG.del = [...(CFG.del || []), ...(c.comments || []).map((m) => m.id)].slice(-300);
+  c.comments = [];
+  saveSocial();
+  if (isSpecial(tab)) renderSpecial();
+  openCredit(cid);
+  toast("🧹 ลบความเห็นทั้งหมดของรูปนี้แล้ว");
+}
+
+function renderAdminCommentsTab() {
+  const credits = CFG.credits || [];
+  const reviews = CFG.reviews || [];
+  const credHtml = credits.filter((c) => (c.comments || []).length).map((c) => `<div class="cm-grp">
+    <b>🖼️ ${esc(c.cap || "รูปเช็คเครดิต")}</b> <button class="cm-del" onclick="clearCommentsAdmin('${c.id}')">ลบทั้งหมด</button>
+    ${(c.comments || []).map((m) => `<div class="cm-row"><span><b>${esc(m.name)}</b> · ${dateTh(m.t)}<br>${esc(m.text)}</span><button class="cm-del" onclick="delSocial('comment','${m.id}','${c.id}',true)">🗑️ ลบ</button></div>`).join("")}
+  </div>`).join("");
+  const revHtml = reviews.map((r) => `<div class="cm-row"><span><b>${esc(r.name)}</b> ${starsTxt(r.stars)} · ${dateTh(r.t)}<br>${esc(r.text)}</span><button class="cm-del" onclick="delSocial('review','${r.id}',null,true)">🗑️ ลบ</button></div>`).join("");
+  $("ad-body").innerHTML = `<div style="max-height:52vh;overflow-y:auto">
+    <h4 style="margin:4px 0">💬 ความเห็นใต้รูปเช็คเครดิต</h4>${credHtml || `<div class="soc-meta">ยังไม่มีความเห็น</div>`}
+    <h4 style="margin:10px 0 4px">⭐ รีวิวลูกค้า (${reviews.length})</h4>${revHtml || `<div class="soc-meta">ยังไม่มีรีวิว</div>`}
+  </div>`;
+}
+function clearCommentsAdmin(cid) {
+  const c = (CFG.credits || []).find((z) => z.id === cid);
+  if (!c) return;
+  CFG.del = [...(CFG.del || []), ...(c.comments || []).map((m) => m.id)].slice(-300);
+  c.comments = [];
+  saveSocial();
+  renderAdminPanel();
 }
 
 let undoBuf = null, undoTimer = null;
@@ -2159,6 +2198,7 @@ function renderAdminPanel() {
     <div class="tabs-ad">
       <button class="${adminPanelTab === "orders" ? "act" : ""}" onclick="adminPanelTab='orders';renderAdminPanel()">🔔 ออเดอร์/สลิป (${ordCount})</button>
       <button class="${adminPanelTab === "items" ? "act" : ""}" onclick="adminPanelTab='items';renderAdminPanel()">📦 สินค้า</button>
+      <button class="${adminPanelTab === "comments" ? "act" : ""}" onclick="adminPanelTab='comments';renderAdminPanel()">💬 คอมเมนต์</button>
       <button class="${adminPanelTab === "settings" ? "act" : ""}" onclick="adminPanelTab='settings';renderAdminPanel()">🏪 ตั้งค่าร้าน</button>
     </div>
     <div id="ad-body"></div>
@@ -2169,6 +2209,7 @@ function renderAdminPanel() {
 
   if (adminPanelTab === "orders") renderAdminOrdersTab();
   else if (adminPanelTab === "items") renderAdminItemsTab();
+  else if (adminPanelTab === "comments") renderAdminCommentsTab();
   else renderAdminSettingsTab();
 }
 
